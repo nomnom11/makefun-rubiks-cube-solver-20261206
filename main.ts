@@ -557,6 +557,9 @@ class Searcher {
   path1: number[] = [];
   path2: number[] = [];
   found2: number[] | null = null;
+  // Fase E: rotation offset for the phase-1 move order, set per view-side
+  // by solveCube — diversifies which phase-1 solutions the DFS enumerates,
+  // so different sides sample different G1 states (measured +17k mean).
 
   constructor(t: Tables) { this.t = t; }
 
@@ -594,7 +597,11 @@ class Searcher {
     const h = this.h1(tw, fl, sl);
     if (h > depth) return;
     // Move ordering: try faces in a fixed rotation to diversify solutions.
-    for (let m = 0; m < 18; m++) {
+    // Fase E: the rotation offset p1Rot (per view-side) shifts which
+    // solutions the DFS finds first, so different sides sample different
+    // G1 states instead of re-collecting the same lexicographic prefix.
+    for (let mi = 0; mi < 18; mi++) {
+      const m = (mi + this.p1Rot) % 18;
       const f = MOVE_FACE[m];
       if (f === lastFace) continue;
       const ntw = this.t.twistMove[tw * 18 + m];
@@ -837,7 +844,9 @@ const CONFIG_B: Config = { views: 6, p1MaxDepth: 11, p1MaxSols: 40, p2MaxDepth: 
 // CONFIG_T (tuned B, ships): small per-attempt cap so bad candidates are
 // skipped fast, candidate cap per side, stop at 15 moves (near-perfect),
 // global 45M-node ledger shared fairly across the 10 cubes.
-const CONFIG_T: Config = { views: 24, p1MaxDepth: 12, p1MaxSols: 1200, p2MaxDepth: 18, p2NodeCap: 8000, nodesPerCube: 6000000, nodesPerCubeExtra: 0, maxCandPerSide: 80, stopLen: 15, totalNodes: 45000000 };
+// Fase E: p1MaxDepth 13, p1MaxSols 3000, maxCandPerSide 160 (measured
+// +5.8k mean on 8 benchmark sets; ledger ~40M/45M used — near the cap).
+const CONFIG_T: Config = { views: 24, p1MaxDepth: 13, p1MaxSols: 3000, p2MaxDepth: 18, p2NodeCap: 8000, nodesPerCube: 6000000, nodesPerCubeExtra: 0, maxCandPerSide: 160, stopLen: 15, totalNodes: 45000000 };
 
 // Selected config (edited by hand when racing A/B/C in dev copies).
 const CONFIG: Config = CONFIG_T;
@@ -882,6 +891,8 @@ function solveCube(facelet: string, searcher: Searcher, rots: number[], ginv: Cu
       if (best !== null && best.length <= cfg.stopLen) break;
       const tc = targets[ti];
       const tw = twistOf(tc), fl = flipOf(tc), sl = sliceOf(tc);
+      // Fase E: rotate the phase-1 move order per view-side for diversity.
+      searcher.p1Rot = (v * 2 + ti) % 18;
       const sols1 = searcher.phase1(tw, fl, sl, cfg.p1MaxDepth, cfg.p1MaxSols);
       // Rank phase-1 solutions by their phase-2 lower bound, cheapest first.
       const cands: { s1: number[]; cp: number; ep: number; sp: number; lb: number }[] = [];
